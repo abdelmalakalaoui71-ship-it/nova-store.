@@ -1,6 +1,6 @@
 /* NOVA STORE — app.js (storefront + shared data layer, vanilla JS) */
 const CONFIG = {
-  WHATSAPP: '212600000000',        // <- change: country code + number, no "+"
+  WHATSAPP: '212698800351',        // <- change: country code + number, no "+"
   ADMIN_PASSWORD: 'nova2026'       // <- training only, see admin.html warning
 };
 
@@ -120,7 +120,7 @@ if ($('#app')) {
       <div class="box"><b>${t('product')}</b>${c.map(l => { const p = P.find(x => x.sku === l.sku); return `<p>${esc(p?.name)} — ${cname(l.color)} / ${esc(l.size)} × ${l.qty}</p>`; }).join('')}<p class="stat">${t('total')}: ${money(cartTotal())}</p></div>
       <p class="err" id="err" role="alert"></p><button class="btn">${t('place')}</button></form></section>`]; },
     about: () => [ t('about') + ' — NOVA STORE', `<section style="max-width:700px"><h2>${t('about')}</h2><p>${T.aboutEn[1] && 'NOVA STORE is a Moroccan streetwear brand created for those who express themselves through fashion. Our mission is to make modern style accessible to everyone.'}</p><br><p class="muted">${t('aboutEn')}</p><br><p>${t('delivery')}</p></section>`],
-    contact: () => [ t('contact') + ' — NOVA STORE', `<section style="max-width:560px"><h2>${t('contact')}</h2><p>Tetouan, Morocco · +212 600 000 000</p><br>
+    contact: () => [ t('contact') + ' — NOVA STORE', `<section style="max-width:560px"><h2>${t('contact')}</h2><p>Tetouan, Morocco · +212 698 800 351</p><br>
       <form id="cf"><label for="m">${t('msg')}</label><textarea id="m" rows="4" required></textarea><button class="btn wa">${t('send')}</button></form></section>`],
     faq: () => [ 'FAQ — NOVA STORE', `<section style="max-width:700px"><h2>${t('faq')}</h2>${[1,2,3,4].map(i => `<details><summary>${t('q'+i)}</summary><p>${t('a'+i)}</p></details>`).join('')}</section>`]
   };
