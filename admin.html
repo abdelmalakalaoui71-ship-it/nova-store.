@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>NOVA Admin</title>
+<link rel="stylesheet" href="style.css">
+</head><body>
+<header><span class="logo">NOVA ADMIN</span><button id="out" class="chip" hidden>Logout</button></header>
+<div class="wrap" id="root"></div>
+<script src="app.js"></script>
+<script>
+/* ⚠ TRAINING ONLY: this password check runs in the browser, so anyone can read it in the source.
+   Real production needs SERVER-SIDE authentication (Supabase Auth / Firebase Auth) plus database
+   rules so orders and customer data are never readable by the public.
+   Orders here live in YOUR browser's localStorage only — not in any public file. */
+const root = $('#root'); let tab = 'products', editing = null;
+const authed = () => sessionStorage.getItem('nova_admin') === '1';
+
+function login(msg = '') {
+  $('#out').hidden = true;
+  root.innerHTML = `<form id="lf" class="box" style="max-width:360px;margin:3rem auto"><h2>Login</h2>
+  <label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password"><p class="err">${msg}</p><button class="btn">Enter</button></form>`;
+  $('#lf').onsubmit = e => { e.preventDefault(); if ($('#pw').value === CONFIG.ADMIN_PASSWORD) { sessionStorage.setItem('nova_admin', '1'); show(); } else login('Wrong password.'); };
+}
+$('#out').onclick = () => { sessionStorage.removeItem('nova_admin'); login(); };
+
+async function show() {
+  if (!authed()) return login();
+  $('#out').hidden = false;
+  root.innerHTML = `<div class="tabs">${['products','orders','stats'].map(x => `<button class="opt" data-tab="${x}" aria-pressed="${tab === x}">${x}</button>`).join('')}</div><div id="panel"></div>`;
+  root.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; editing = null; show(); });
+  await ({products, orders, stats})[tab]();
+}
+
+async function products() {
+  const P = await Store.getProducts(), e = P.find(p => p.sku === editing) || {colors:[], sizes:[]};
+  $('#panel').innerHTML = `<form id="pf" class="box"><h2>${editing ? 'Edit ' + esc(editing) : 'Add product'}</h2>
+  <input id="f-name" placeholder="Name" value="${esc(e.name || '')}" required><input id="f-sku" placeholder="SKU" value="${esc(e.sku || '')}" ${editing ? 'readonly' : ''} required>
+  <input id="f-price" type="number" min="1" placeholder="Price (DH)" value="${e.price || ''}" required>
+  <select id="f-cat">${Object.keys(CATS).map(c => `<option ${e.cat === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
+  <input id="f-colors" placeholder="Colors: black,white,grey,navy" value="${e.colors.join(',')}">
+  <input id="f-sizes" placeholder="Sizes: S,M,L,XL" value="${e.sizes.join(',')}">
+  <input id="f-img" placeholder="Image URL (or upload below)" value="${e.image && !e.image.startsWith('data:') ? esc(e.image) : ''}">
+  <input id="f-file" type="file" accept="image/*"><button class="btn">Save product</button></form><br>
+  <div class="tw"><table><tr><th>SKU</th><th>Name</th><th>Price</th><th></th></tr>${P.map(p => `<tr><td>${esc(p.sku)}</td><td>${esc(p.name)}</td><td>${p.price} DH</td>
+  <td><button class="opt" data-e="${p.sku}">Edit</button> <button class="opt" data-d="${p.sku}">Delete</button></td></tr>`).join('')}</table></div>`;
+  $('#pf').onsubmit = async ev => {
+    ev.preventDefault(); const f = $('#f-file').files[0];
+    const image = f ? await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(f); }) : $('#f-img').value.trim() || e.image || '';
+    const list = id => $(id).value.split(',').map(s => s.trim()).filter(Boolean);
+    const p = {sku:$('#f-sku').value.trim(), name:$('#f-name').value.trim(), price:+$('#f-price').value, cat:$('#f-cat').value, colors:list('#f-colors'), sizes:list('#f-sizes'), image};
+    const i = P.findIndex(x => x.sku === p.sku);
+    if (i >= 0 && !editing) return alert('SKU already exists.');
+    i >= 0 ? P[i] = p : P.push(p); await Store.saveProducts(P); editing = null; show();
+  };
+  root.querySelectorAll('[data-e]').forEach(b => b.onclick = () => { editing = b.dataset.e; products(); });
+  root.querySelectorAll('[data-d]').forEach(b => b.onclick = async () => { if (confirm('Delete ' + b.dataset.d + '?')) { await Store.saveProducts(P.filter(p => p.sku !== b.dataset.d)); show(); } });
+}
+
+async function orders() {
+  const O = await Store.getOrders();
+  $('#panel').innerHTML = O.length ? `<div class="tw"><table><tr><th>Order</th><th>Customer</th><th>Items</th><th>Total</th><th>Status</th></tr>${O.map((o, i) => `<tr>
+  <td>${o.id}<br><span class="muted">${o.date.slice(0, 10)}</span></td><td>${esc(o.customer.name)}<br>${esc(o.customer.phone)}<br>${esc(o.customer.city)}, ${esc(o.customer.address)}</td>
+  <td>${o.items.map(x => `${esc(x.name)} ${x.color}/${esc(x.size)} ×${x.qty}`).join('<br>')}</td><td>${o.total} DH</td>
+  <td><select data-s="${i}">${STATUSES.map(s => `<option ${o.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></td></tr>`).join('')}</table></div>` : '<p>No orders yet.</p>';
+  root.querySelectorAll('[data-s]').forEach(s => s.onchange = async () => { O[s.dataset.s].status = s.value; await Store.saveOrders(O); });
+}
+
+async function stats() {
+  const O = (await Store.getOrders()).filter(o => o.status !== 'Cancelled'), n = {};
+  O.forEach(o => o.items.forEach(i => n[i.name] = (n[i.name] || 0) + i.qty));
+  const best = Object.entries(n).sort((a, b) => b[1] - a[1])[0];
+  $('#panel').innerHTML = `<div class="grid"><div class="box"><p class="muted">Orders (excl. cancelled)</p><p class="stat">${O.length}</p></div>
+  <div class="box"><p class="muted">Revenue</p><p class="stat">${O.reduce((s, o) => s + o.total, 0)} DH</p></div>
+  <div class="box"><p class="muted">Best seller</p><p class="stat" style="font-size:1.1rem">${best ? esc(best[0]) + ' (' + best[1] + ')' : '—'}</p></div></div>`;
+}
+show();
+</script>
+</body></html>
