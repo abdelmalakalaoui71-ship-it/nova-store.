@@ -14,22 +14,26 @@
    rules so orders and customer data are never readable by the public.
    Orders here live in YOUR browser's localStorage only — not in any public file. */
 const root = $('#root'); let tab = 'products', editing = null;
-const authed = () => sessionStorage.getItem('nova_admin') === '1';
+const remote = !!CONFIG.SUPABASE_URL; // true = real Supabase login + shared orders
+const authed = () => remote ? !!sessionStorage.getItem('nova_tok') : sessionStorage.getItem('nova_admin') === '1';
 
 function login(msg = '') {
   $('#out').hidden = true;
   root.innerHTML = `<form id="lf" class="box" style="max-width:360px;margin:3rem auto"><h2>Login</h2>
+  ${remote ? '<label for="em">Email</label><input id="em" type="email" autocomplete="username">' : ''}
   <label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password"><p class="err">${msg}</p><button class="btn">Enter</button></form>`;
-  $('#lf').onsubmit = e => { e.preventDefault(); if ($('#pw').value === CONFIG.ADMIN_PASSWORD) { sessionStorage.setItem('nova_admin', '1'); show(); } else login('Wrong password.'); };
+  $('#lf').onsubmit = async e => { e.preventDefault();
+    const ok = remote ? await Store.login($('#em').value.trim(), $('#pw').value) : $('#pw').value === CONFIG.ADMIN_PASSWORD;
+    if (ok) { if (!remote) sessionStorage.setItem('nova_admin', '1'); show(); } else login('Wrong email or password.'); };
 }
-$('#out').onclick = () => { sessionStorage.removeItem('nova_admin'); login(); };
+$('#out').onclick = () => { sessionStorage.removeItem('nova_admin'); sessionStorage.removeItem('nova_tok'); login(); };
 
 async function show() {
   if (!authed()) return login();
   $('#out').hidden = false;
   root.innerHTML = `<div class="tabs">${['products','orders','stats'].map(x => `<button class="opt" data-tab="${x}" aria-pressed="${tab === x}">${x}</button>`).join('')}</div><div id="panel"></div>`;
   root.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; editing = null; show(); });
-  await ({products, orders, stats})[tab]();
+  try { await ({products, orders, stats})[tab](); } catch (e) { sessionStorage.removeItem('nova_tok'); login('Session expired or no access. Log in again.'); }
 }
 
 async function products() {
@@ -63,7 +67,7 @@ async function orders() {
   <td>${o.id}<br><span class="muted">${o.date.slice(0, 10)}</span></td><td>${esc(o.customer.name)}<br>${esc(o.customer.phone)}<br>${esc(o.customer.city)}, ${esc(o.customer.address)}</td>
   <td>${o.items.map(x => `${esc(x.name)} ${x.color}/${esc(x.size)} ×${x.qty}`).join('<br>')}</td><td>${o.total} DH</td>
   <td><select data-s="${i}">${STATUSES.map(s => `<option ${o.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></td></tr>`).join('')}</table></div>` : '<p>No orders yet.</p>';
-  root.querySelectorAll('[data-s]').forEach(s => s.onchange = async () => { O[s.dataset.s].status = s.value; await Store.saveOrders(O); });
+  root.querySelectorAll('[data-s]').forEach(s => s.onchange = async () => { await Store.setStatus(O[s.dataset.s].id, s.value); });
 }
 
 async function stats() {
