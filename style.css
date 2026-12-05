@@ -54,8 +54,8 @@ td,th{padding:.5rem;border-bottom:1px solid #e3e3de;text-align:start;vertical-al
 
 .th{width:52px;height:65px;object-fit:cover;border-radius:6px;display:block}.opt:has(.th){padding:2px}
 
+/* NOVA AI styles */
 
-/* ================= NOVA AI SHOPPING ASSISTANT ================= */
 #nova-ai-root{position:fixed;z-index:999;inset-inline-end:18px;bottom:18px;font-family:Inter,Cairo,system-ui,sans-serif;direction:inherit}
 .nova-ai-launch{display:flex;align-items:center;gap:10px;border:1px solid rgba(194,168,120,.65);border-radius:999px;padding:10px 16px;background:#111827;color:#f4f4f2;box-shadow:0 12px 35px #11182745;cursor:pointer;font:inherit;font-weight:700;font-size:14px;transition:transform .2s,box-shadow .2s}
 .nova-ai-launch:hover{transform:translateY(-3px);box-shadow:0 16px 40px #11182755}

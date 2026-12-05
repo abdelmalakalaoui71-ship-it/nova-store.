@@ -1,4 +1,5 @@
-/* NOVA AI — product-aware shopping assistant (no external AI/API key required) */
+/* NOVA AI — connected to the real NOVA STORE catalog and cart.
+   No API key is used here: this is a local catalog-aware shopping assistant. */
 (() => {
   'use strict';
   if (document.getElementById('nova-ai-root')) return;
@@ -17,7 +18,7 @@
         <input id="nova-ai-input" type="text" maxlength="240" autocomplete="off" placeholder="Ask me about a product..." aria-label="Message NOVA AI">
         <button class="nova-ai-send" id="nova-ai-send" aria-label="Send message">➤</button>
       </div>
-      <div class="nova-ai-note" id="nova-ai-note">Product suggestions are based on the NOVA STORE catalog.</div>
+      <div class="nova-ai-note" id="nova-ai-note">Suggestions are based on the NOVA STORE catalog.</div>
     </section>
     <button class="nova-ai-launch" id="nova-ai-open" aria-expanded="false" aria-controls="nova-ai-panel">
       <span class="nova-ai-orb">✦</span><span>NOVA AI</span>
@@ -27,101 +28,226 @@
   const $ = id => document.getElementById(id);
   const panel = $('nova-ai-panel'), feed = $('nova-ai-feed'), input = $('nova-ai-input');
   let products = [];
-  let lang = localStorage.getItem('nova_lang') || 'ar';
-  const isAr = () => lang === 'ar';
-  const copy = (ar, fr, en) => isAr() ? ar : (lang === 'fr' ? fr : en);
+  let greeted = false;
 
-  function addMessage(text, who='bot', html='') {
+  // Read the storefront's actual active language. The header button shows the
+  // language you can switch TO, not necessarily the language currently active.
+  const language = () => {
+    const pageLang = (document.documentElement.lang || '').toLowerCase();
+    if (pageLang.startsWith('ar')) return 'ar';
+    if (pageLang.startsWith('fr')) return 'fr';
+    return 'en';
+  };
+  const t = (ar, fr, en) => language() === 'ar' ? ar : language() === 'fr' ? fr : en;
+
+  const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, c =>
+    ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+  function addMessage(text, who='bot', extraHTML='') {
     const el = document.createElement('div');
     el.className = 'nova-ai-msg ' + who;
-    if (html) el.innerHTML = text + html;
-    else el.textContent = text;
+    el.textContent = text;
     feed.appendChild(el);
+    if (extraHTML) {
+      const extra = document.createElement('div');
+      extra.innerHTML = extraHTML;
+      feed.appendChild(extra);
+    }
     feed.scrollTop = feed.scrollHeight;
   }
-  function productCards(list) {
-    return list.slice(0,3).map(p => {
-      const safeName = String(p.name || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-      return `<div class="nova-ai-product"><div><strong>${safeName}</strong><small>${Number(p.price)||0} DH · ${String(p.sku||'')}</small></div><a href="#/product/${encodeURIComponent(p.sku)}">${copy('عرض','Voir','View')}</a></div>`;
-    }).join('');
-  }
-  function showWelcome() {
-    addMessage(copy(
-      'مرحباً بك في NOVA STORE! ✨ أنا NOVA AI. أخبرني بما تبحث عنه أو بميزانيتك، وسأساعدك في اختيار المنتج المناسب.',
-      'Bienvenue chez NOVA STORE ! ✨ Je suis NOVA AI. Dites-moi ce que vous cherchez ou votre budget.',
-      'Welcome to NOVA STORE! ✨ I’m NOVA AI. Tell me what you’re looking for or your budget.'
-    ));
+
+  function suggestions() {
     const wrap = document.createElement('div');
     wrap.className = 'nova-ai-suggestions';
     [
-      [copy('اقترح لي منتجاً','Suggère un article','Suggest a product'), 'suggest'],
-      [copy('أبحث عن جاكيت','Je cherche une veste','I need a jacket'), 'jacket'],
-      [copy('أريد شيئاً أقل من 300 DH','Moins de 300 DH','Under 300 DH'), 'budget']
+      [t('اقترح لي منتجات','Suggère-moi des articles','Recommend products'), 'recommend'],
+      [t('أبحث عن جاكيت','Je cherche une veste','I need a jacket'), 'jacket'],
+      [t('منتجات أقل من 300 DH','Articles à moins de 300 DH','Products under 300 DH'), 'under 300']
     ].forEach(([label, value]) => {
-      const b = document.createElement('button'); b.className='nova-ai-suggestion'; b.textContent=label;
-      b.addEventListener('click', () => handle(value, label)); wrap.appendChild(b);
+      const b = document.createElement('button');
+      b.className = 'nova-ai-suggestion';
+      b.textContent = label;
+      b.addEventListener('click', () => handle(value, label));
+      wrap.appendChild(b);
     });
     feed.appendChild(wrap);
   }
-  function recommend(query) {
-    const q = query.toLowerCase();
-    let limit = null;
-    const priceMatch = q.match(/(?:under|less than|moins de|أقل من|تحت)\s*(\d{2,4})/i) || q.match(/(\d{2,4})\s*(?:dh|درهم)/i);
-    if (priceMatch) limit = Number(priceMatch[1]);
-    let list = products.slice();
-    if (/jacket|vest|veste|جاكيت|سترة/.test(q)) list = list.filter(p => p.cat === 'jackets');
-    else if (/pant|trouser|pantalon|سروال/.test(q)) list = list.filter(p => p.cat === 'pants');
-    else if (/set|ensemble|طقم/.test(q)) list = list.filter(p => p.cat === 'sets');
-    else if (/shirt|top|haut|قميص/.test(q)) list = list.filter(p => p.cat === 'tops');
-    if (limit) list = list.filter(p => Number(p.price) <= limit);
-    if (/cheap|cheapest|moins cher|الأرخص/.test(q)) list.sort((a,b)=>a.price-b.price);
-    else if (/expensive|premium|غالي|الأعلى/.test(q)) list.sort((a,b)=>b.price-a.price);
-    return list.slice(0,3);
+
+  function cartAdd(product) {
+    try {
+      if (typeof Store === 'undefined' || typeof Store.getCart !== 'function' || typeof Store.saveCart !== 'function') return false;
+      const cart = Store.getCart();
+      const color = (product.colors && product.colors[0]) || 'black';
+      const size = (product.sizes && product.sizes[0]) || 'M';
+      const existing = cart.find(item => item.sku === product.sku && item.color === color && item.size === size);
+      if (existing) existing.qty += 1;
+      else cart.push({sku: product.sku, color, size, qty: 1});
+      Store.saveCart(cart);
+      const count = document.getElementById('count');
+      if (count) count.textContent = cart.reduce((sum, item) => sum + item.qty, 0);
+      return true;
+    } catch (e) {
+      return false;
+    }
   }
-  function handle(raw, displayText) {
+
+  function productCards(list) {
+    return list.slice(0, 4).map(p => {
+      const sku = escapeHTML(p.sku);
+      const name = escapeHTML(p.name);
+      const price = Number(p.price) || 0;
+      const href = '#/product/' + encodeURIComponent(p.sku);
+      return `<div class="nova-ai-product">
+        <div><strong>${name}</strong><small>${price} DH · ${sku}</small></div>
+        <a href="${href}">${t('التفاصيل','Détails','Details')}</a>
+        <button type="button" class="nova-ai-suggestion" data-nova-add="${sku}">${t('أضف للسلة','Ajouter','Add')}</button>
+      </div>`;
+    }).join('');
+  }
+
+  function normalize(s) {
+    return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  }
+
+  function findMatches(query) {
+    const q = normalize(query);
+    let list = products.slice();
+    const priceMatch = q.match(/(?:under|below|less than|moins de|inferieur a|أقل من|تحت)\s*(\d{2,4})/) ||
+                       q.match(/(\d{2,4})\s*(?:dh|درهم)/);
+    let maxPrice = priceMatch ? Number(priceMatch[1]) : null;
+    if (/jacket|vest|veste|جاكيت|سترة/.test(q)) list = list.filter(p => p.cat === 'jackets');
+    else if (/pant|trouser|pantalon|سروال|بنطلون/.test(q)) list = list.filter(p => p.cat === 'pants');
+    else if (/set|ensemble|طقم/.test(q)) list = list.filter(p => p.cat === 'sets');
+    else if (/shirt|top|haut|قمصان|قميص/.test(q)) list = list.filter(p => p.cat === 'tops');
+    if (maxPrice !== null) list = list.filter(p => Number(p.price) <= maxPrice);
+    if (/cheap|cheapest|moins cher|الأرخص|رخيص/.test(q)) list.sort((a,b) => Number(a.price)-Number(b.price));
+    else list.sort((a,b) => Number(a.price)-Number(b.price));
+    return list.slice(0, 4);
+  }
+
+  function handle(raw, shownText) {
     const query = String(raw || '').trim();
     if (!query) return;
-    addMessage(displayText || query, 'user');
-    const q = query.toLowerCase();
-    let reply, matches = [];
-    if (/hello|hi\b|bonjour|salut|مرحبا|السلام|أهلا/.test(q)) {
-      reply = copy('أهلاً بك! هل تبحث عن جاكيت أو سروال أو طقم؟ أخبرني بميزانيتك وسأبحث لك.','Bonjour ! Vous cherchez une veste, un pantalon ou un ensemble ?','Hello! Are you looking for a jacket, pants, or a set? Tell me your budget.');
-    } else if (/compare|comparez|قارن|مقارنة/.test(q)) {
-      reply = copy('أرسل اسم أو رمزَي المنتجين اللذين تريد مقارنتهما، وسأعرض لك السعر والتفاصيل المتوفرة.','Envoyez les noms ou références des deux articles à comparer.','Send the names or SKUs of the two products you want to compare.');
-      const skus = products.filter(p => q.includes(String(p.sku).toLowerCase()));
-      if (skus.length) matches = skus;
-    } else if (/delivery|livraison|توصيل|الشحن|pay|paiement|الدفع/.test(q)) {
-      reply = copy('التوصيل متوفر لجميع مدن المغرب، والدفع عند الاستلام حسب معلومات المتجر.','La livraison est disponible dans les villes du Maroc, avec paiement à la livraison selon les informations du magasin.','Delivery is available across Moroccan cities, with cash on delivery according to the store information.');
+    addMessage(shownText || query, 'user');
+    const q = normalize(query);
+    let reply = '', matches = [];
+
+    if (/^(hi|hello|bonjour|salut|مرحبا|السلام|اهلا)/.test(q)) {
+      reply = t('أهلاً بك في NOVA STORE! أخبرني بنوع الملابس أو ميزانيتك وسأقترح لك منتجات من المتجر.',
+                'Bienvenue chez NOVA STORE ! Indiquez le type de vêtement ou votre budget.',
+                'Welcome to NOVA STORE! Tell me what kind of clothing you want or your budget.');
+    } else if (/delivery|livraison|توصيل|الشحن/.test(q)) {
+      reply = t('التوصيل متوفر لجميع مدن المغرب حسب سياسة المتجر، والدفع عند الاستلام.',
+                'La livraison est disponible dans les villes du Maroc, avec paiement à la livraison.',
+                'Delivery is available across Moroccan cities, with cash on delivery.');
     } else if (/size|taille|مقاس|قياس/.test(q)) {
-      reply = copy('تختلف المقاسات حسب المنتج. افتح صفحة المنتج للاطلاع على المقاسات المتاحة (S, M, L, XL).','Les tailles disponibles dépendent de l’article. Consultez sa page produit.','Available sizes depend on the item. Open its product page to see the available sizes.');
-    } else {
-      matches = recommend(q);
+      reply = t('المقاسات المتوفرة تختلف حسب المنتج. افتح صفحة المنتج لرؤية المقاسات والألوان المتاحة.',
+                'Les tailles disponibles dépendent de l’article. Ouvrez sa fiche pour voir les tailles et couleurs.',
+                'Available sizes depend on the product. Open its page to see the available sizes and colors.');
+    } else if (/compare|قارن|مقارنة/.test(q)) {
+      const found = products.filter(p => q.includes(normalize(p.sku)) || q.includes(normalize(p.name)));
+      matches = found.slice(0, 4);
       reply = matches.length
-        ? copy('وجدت لك هذه الخيارات من كتالوج المتجر. اختر المنتج لمعرفة التفاصيل:','Voici quelques articles du catalogue qui pourraient vous convenir :','Here are a few matching items from the store catalog:')
-        : copy('لم أجد تطابقاً واضحاً. جرّب كتابة نوع المنتج مثل جاكيت أو سروال، أو اذكر ميزانيتك.','Je n’ai pas trouvé de correspondance. Essayez « veste », « pantalon » ou indiquez votre budget.','I couldn’t find a clear match. Try a product type such as jacket or pants, or tell me your budget.');
+        ? t('هذه المنتجات التي وجدتها للمقارنة. راجع السعر والخيارات أدناه.',
+            'Voici les articles trouvés pour la comparaison. Consultez leurs prix et options ci-dessous.',
+            'Here are the products I found to compare. Check their prices and options below.')
+        : t('اكتب رمزي المنتجين مثل NV001 وNV003 لأقارن بينهما.',
+            'Saisissez les références des deux articles, par exemple NV001 et NV003.',
+            'Enter the two product codes, such as NV001 and NV003.');
+    } else {
+      matches = findMatches(q);
+      if (matches.length) {
+        reply = t('وجدت هذه المنتجات في كتالوج NOVA STORE حسب طلبك:',
+                  'J’ai trouvé ces articles dans le catalogue NOVA STORE :',
+                  'I found these items in the NOVA STORE catalog:');
+      } else {
+        reply = t('لم أجد منتجاً يطابق طلبك. جرّب: جاكيت، سروال، طقم، أو اكتب ميزانيتك مثل 300 DH.',
+                  'Aucun article correspondant. Essayez : veste, pantalon, ensemble, ou indiquez votre budget, par exemple 300 DH.',
+                  'I couldn’t find a matching item. Try: jacket, pants, set, or enter your budget, such as 300 DH.');
+      }
     }
     addMessage(reply, 'bot', matches.length ? productCards(matches) : '');
   }
-  function openPanel() {
-    panel.hidden = false; $('nova-ai-open').setAttribute('aria-expanded','true');
-    if (!feed.dataset.started) { feed.dataset.started='1'; showWelcome(); }
-    setTimeout(()=>input.focus(),50);
+
+  async function loadCatalog() {
+    try {
+      // Store is a top-level lexical binding in app.js (not window.Store).
+      if (typeof Store !== 'undefined' && typeof Store.getProducts === 'function') {
+        const data = await Store.getProducts();
+        products = Array.isArray(data) ? data : [];
+      }
+    } catch (error) {
+      products = [];
+    }
   }
-  function closePanel() { panel.hidden=true; $('nova-ai-open').setAttribute('aria-expanded','false'); $('nova-ai-open').focus(); }
+
+  function syncLanguage() {
+    $('nova-ai-status').textContent = t('مساعدك الشخصي للتسوق','Votre assistant shopping personnel','Your personal shopping assistant');
+    $('nova-ai-note').textContent = t('الاقتراحات مبنية على منتجات وأسعار NOVA STORE.','Suggestions basées sur les produits et prix de NOVA STORE.','Suggestions use NOVA STORE products and prices.');
+    input.placeholder = t('اسألني عن منتج...','Posez une question sur un article...','Ask me about a product...');
+    if (greeted) {
+      feed.innerHTML = '';
+      welcome();
+    }
+  }
+
+  function welcome() {
+    addMessage(t('مرحباً بك! ✨ أنا NOVA AI. أستطيع مساعدتك في العثور على الملابس المناسبة حسب النوع والميزانية.',
+                 'Bienvenue ! ✨ Je suis NOVA AI. Je peux vous aider à trouver des vêtements selon le type et le budget.',
+                 'Welcome! ✨ I’m NOVA AI. I can help you find clothing by type and budget.'));
+    suggestions();
+    greeted = true;
+  }
+
+  function openPanel() {
+    panel.hidden = false;
+    $('nova-ai-open').setAttribute('aria-expanded', 'true');
+    syncLanguage();
+    if (!greeted) welcome();
+    loadCatalog();
+    setTimeout(() => input.focus(), 40);
+  }
+  function closePanel() {
+    panel.hidden = true;
+    $('nova-ai-open').setAttribute('aria-expanded', 'false');
+    $('nova-ai-open').focus();
+  }
 
   $('nova-ai-open').addEventListener('click', openPanel);
   $('nova-ai-close').addEventListener('click', closePanel);
-  $('nova-ai-send').addEventListener('click', ()=>{ handle(input.value); input.value=''; input.focus(); });
-  input.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); $('nova-ai-send').click(); }});
-  document.addEventListener('keydown', e=>{ if(e.key==='Escape' && !panel.hidden) closePanel(); });
-  window.addEventListener('storage', e=>{ if(e.key==='nova_lang'){ lang=localStorage.getItem('nova_lang')||'ar'; } });
+  $('nova-ai-send').addEventListener('click', () => {
+    handle(input.value);
+    input.value = '';
+    input.focus();
+  });
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      $('nova-ai-send').click();
+    }
+  });
+  feed.addEventListener('click', e => {
+    const btn = e.target.closest('[data-nova-add]');
+    if (!btn) return;
+    const p = products.find(item => String(item.sku) === btn.dataset.novaAdd);
+    if (!p) return;
+    if (cartAdd(p)) {
+      btn.textContent = t('تمت الإضافة ✓','Ajouté ✓','Added ✓');
+      btn.disabled = true;
+    } else {
+      addMessage(t('تعذرت الإضافة للسلة. افتح صفحة المنتج واختر المقاس واللون.','Ajout impossible. Ouvrez la fiche produit et choisissez la taille et la couleur.','Could not add it. Open the product page and choose a size and color.'));
+    }
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !panel.hidden) closePanel();
+  });
 
-  async function loadProducts() {
-    try {
-      if (window.Store && typeof Store.getProducts === 'function') products = await Store.getProducts();
-    } catch (e) { products=[]; }
-  }
-  loadProducts();
-  $('nova-ai-status').textContent = copy('مساعدك الشخصي للتسوق','Votre assistant shopping personnel','Your personal shopping assistant');
-  $('nova-ai-note').textContent = copy('الاقتراحات مبنية على منتجات NOVA STORE.','Suggestions basées sur le catalogue NOVA STORE.','Suggestions are based on the NOVA STORE catalog.');
+  // The storefront changes documentElement.lang when the visitor switches language.
+  // Observe it so an already-open assistant updates immediately.
+  new MutationObserver(() => {
+    if (!panel.hidden) syncLanguage();
+  }).observe(document.documentElement, {attributes:true, attributeFilter:['lang']});
+
+  loadCatalog();
+  syncLanguage();
 })();
