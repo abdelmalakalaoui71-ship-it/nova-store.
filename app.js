@@ -10,16 +10,21 @@ const CONFIG = {
 };
 
 /* ---------- Demo data (fictional). Images are generated placeholders; set p.image to use real ones ---------- */
-const SEED = [
-  {sku:'NV001',name:'NOVA Essential Hoodie',price:249,cat:'hoodies',colors:['black','white','grey'],sizes:['S','M','L','XL']},
-  {sku:'NV002',name:'NOVA Oversize T-Shirt',price:129,cat:'tshirts',colors:['navy','white','black'],sizes:['S','M','L','XL']},
-  {sku:'NV003',name:'NOVA Wide Pants',price:199,cat:'pants',colors:['grey','black'],sizes:['S','M','L','XL']},
-  {sku:'NV004',name:'NOVA Zip Hoodie',price:279,cat:'hoodies',colors:['black','grey'],sizes:['M','L','XL']},
-  {sku:'NV005',name:'NOVA Classic Cap',price:89,cat:'accessories',colors:['black','white'],sizes:['One Size']},
-  {sku:'NV006',name:'NOVA Street Sneakers',price:349,cat:'shoes',colors:['white','black'],sizes:['40','41','42','43','44']}
+const SEED = [  // n = number of photos: images/<SKU>-1.jpg ... images/<SKU>-n.jpg
+  {sku:'NV001',name:'NOVA Henley Long Sleeve',price:119,cat:'tops',colors:['black','white','grey','brown','burgundy','olive'],sizes:['S','M','L','XL'],n:5},
+  {sku:'NV002',name:'NOVA Zip Hoodie Set',price:349,cat:'sets',colors:['black','navy'],sizes:['S','M','L','XL'],n:2},
+  {sku:'NV006',name:'NOVA Oversize Leather Jacket',price:499,cat:'jackets',colors:['olive','brown'],sizes:['M','L','XL'],n:2},
+  {sku:'NV008',name:'NOVA Suede Collar Jacket',price:449,cat:'jackets',colors:['black','brown'],sizes:['M','L','XL']},
+  {sku:'NV003',name:'NOVA Wide Pants Zip Hem',price:199,cat:'pants',colors:['black','grey','burgundy','navy'],sizes:['S','M','L','XL']},
+  {sku:'NV004',name:'NOVA Clasp Wide Pants',price:229,cat:'pants',colors:['black','grey'],sizes:['S','M','L','XL']},
+  {sku:'NV005',name:'NOVA Button Wide Pants',price:229,cat:'pants',colors:['black','grey'],sizes:['S','M','L','XL']},
+  {sku:'NV007',name:'NOVA Funnel Neck Leather Jacket',price:549,cat:'jackets',colors:['beige'],sizes:['M','L','XL']},
+  {sku:'NV009',name:'NOVA Washed Denim Jacket',price:399,cat:'jackets',colors:['black'],sizes:['M','L','XL']},
+  {sku:'NV010',name:'NOVA Wool Zip Jacket',price:429,cat:'jackets',colors:['brown','grey','navy','black'],sizes:['M','L','XL']}
 ];
-const COLORS = {black:['#1a1a1a','أسود','Noir'],white:['#f4f4f2','أبيض','Blanc'],grey:['#9a9a9a','رمادي','Gris'],navy:['#1f2a44','كحلي','Bleu nuit']};
-const CATS = {hoodies:['هوديز','Hoodies'],tshirts:['تيشيرتات','T-shirts'],pants:['سراويل','Pantalons'],accessories:['إكسسوارات','Accessoires'],shoes:['أحذية','Chaussures']};
+const SEED_V = 2; // bump this whenever SEED changes so browsers drop their old cached list
+const COLORS = {black:['#1a1a1a','أسود','Noir'],white:['#f4f4f2','أبيض','Blanc'],grey:['#9a9a9a','رمادي','Gris'],navy:['#1f2a44','كحلي','Bleu nuit'],brown:['#5a3a2a','بني','Marron'],burgundy:['#6b1f2a','عنابي','Bordeaux'],olive:['#4a5a2f','زيتي','Olive'],beige:['#b9a98a','بيج','Beige']};
+const CATS = {tops:['قمصان','Hauts'],sets:['أطقم','Ensembles'],pants:['سراويل','Pantalons'],jackets:['جاكيتات','Vestes']};
 const STATUSES = ['New','Confirmed','Shipped','Completed','Cancelled'];
 
 /* ---------- Store: the ONLY place that touches localStorage.
@@ -27,7 +32,11 @@ const STATUSES = ['New','Confirmed','Shipped','Completed','Cancelled'];
 const Store = {
   _g(k, d){ try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } },
   _s(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { alert('Storage full: use smaller images.'); } },
-  async getProducts(){ let p = this._g('nova_products'); if (!p) { p = SEED; this._s('nova_products', p); } return p; },
+  async getProducts(){
+    let p = this._g('nova_products');
+    if (!p || this._g('nova_seed_v') !== SEED_V) { p = SEED; this._s('nova_products', p); this._s('nova_seed_v', SEED_V); this._s('nova_cart', []); }
+    return p;
+  },
   async saveProducts(p){ this._s('nova_products', p); },
   _h(tok){ // new-style "sb_publishable_" keys are not JWTs, so they go in apikey only
     const h = {apikey:CONFIG.SUPABASE_KEY, 'Content-Type':'application/json'};
@@ -75,12 +84,14 @@ const ph = p => { // placeholder product image (inline SVG)
   const c = COLORS[p.colors?.[0]]?.[0] || '#999';
   return 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 500"><rect width="400" height="500" fill="#ecece8"/><circle cx="200" cy="230" r="110" fill="${c}"/><text x="200" y="440" font-family="sans-serif" font-size="22" text-anchor="middle" fill="#7A7A7A">${esc(p.name)}</text></svg>`);
 };
-const img = p => p.image || ph(p);
+// Product photos: images/<SKU>-<n>.jpg; falls back to a generated placeholder if a file is missing.
+const img = (p, i = 1) => (i === 1 && p.image) ? p.image : 'images/' + p.sku + '-' + i + '.jpg';
+function imgFail(el) { el.onerror = null; el.src = el.dataset.fb; }
 
 /* ======================= STOREFRONT ======================= */
 if ($('#app')) {
   let lang = localStorage.getItem('nova_lang') || 'ar';
-  let P = [], sel = {}, lastOrder = null, F = {q:'', cat:'', max:500};
+  let P = [], sel = {}, lastOrder = null, lastKey = null, F = {q:'', cat:'', max:600};
   const ai = () => lang === 'ar' ? 0 : 1;
   // Translations: key: [Arabic, French]
   const T = {
@@ -111,7 +122,7 @@ if ($('#app')) {
   const lineTotal = l => (P.find(p => p.sku === l.sku)?.price || 0) * l.qty;
   const cartTotal = () => cart().reduce((s, l) => s + lineTotal(l), 0);
 
-  const card = p => `<a class="card" href="#/product/${p.sku}"><img loading="lazy" src="${img(p)}" alt="${esc(p.name)}"><h3>${esc(p.name)}</h3><p>${money(p.price)}</p></a>`;
+  const card = p => `<a class="card" href="#/product/${p.sku}"><img loading="lazy" src="${img(p)}" data-sku="${p.sku}" data-fb="${ph(p)}" onerror="imgFail(this)" alt="${esc(p.name)}"><h3>${esc(p.name)}</h3><p>${money(p.price)}</p></a>`;
   const gridHtml = () => {
     const l = P.filter(p => p.name.toLowerCase().includes(F.q.toLowerCase()) && (!F.cat || p.cat === F.cat) && p.price <= F.max);
     return l.length ? l.map(card).join('') : `<p>${t('none')}</p>`;
@@ -126,12 +137,12 @@ if ($('#app')) {
     shop: () => [ t('shop') + ' — NOVA STORE', `<section><h2>${t('shop')}</h2>
       <div class="filters"><input id="q" type="search" placeholder="${t('search')}" value="${esc(F.q)}" aria-label="${t('search')}">
       <select id="cat" aria-label="${t('allCats')}"><option value="">${t('allCats')}</option>${Object.keys(CATS).map(c => `<option value="${c}" ${F.cat === c ? 'selected' : ''}>${CATS[c][ai()]}</option>`).join('')}</select>
-      <label class="muted">${t('maxPrice')}: <b id="mv">${F.max}</b> DH<input id="max" type="range" min="50" max="500" step="10" value="${F.max}"></label></div>
+      <label class="muted">${t('maxPrice')}: <b id="mv">${F.max}</b> DH<input id="max" type="range" min="50" max="600" step="10" value="${F.max}"></label></div>
       <div class="grid" id="grid">${gridHtml()}</div></section>`],
     product: id => {
       const p = P.find(x => x.sku === id); if (!p) return V.shop();
       if (sel.sku !== id) sel = {sku:id, color:p.colors[0], size:p.sizes.length === 1 ? p.sizes[0] : '', qty:1};
-      return [ p.name + ' — NOVA STORE', `<section class="pd"><img class="pimg" src="${img(p)}" alt="${esc(p.name)}">
+      return [ p.name + ' — NOVA STORE', `<section class="pd"><div><img id="mainimg" class="pimg" src="${img(p, sel.i || 1)}" data-fb="${ph(p)}" onerror="imgFail(this)" alt="${esc(p.name)}">${(p.n || 1) > 1 ? '<div class="opts">' + [...Array(p.n)].map((_, k) => `<button class="opt" data-act="thumb" data-v="${k + 1}" aria-label="${k + 1}" aria-pressed="${(sel.i || 1) === k + 1}"><img class="th" loading="lazy" src="${img(p, k + 1)}" alt=""></button>`).join('') + '</div>' : ''}</div>
       <div><h1>${esc(p.name)}</h1><p class="stat">${money(p.price)}</p><p class="muted">SKU: ${esc(p.sku)}</p>
       <h2 style="font-size:1rem;margin-top:1rem">${t('color')}</h2><div class="opts">${p.colors.map(c => `<button class="opt" data-act="color" data-v="${c}" aria-pressed="${sel.color === c}"><span class="dot" style="background:${COLORS[c]?.[0]}"></span>${cname(c)}</button>`).join('')}</div>
       <h2 style="font-size:1rem">${t('size')}</h2><div class="opts">${p.sizes.map(s => `<button class="opt" data-act="size" data-v="${s}" aria-pressed="${sel.size === s}">${s}</button>`).join('')}</div>
@@ -140,7 +151,7 @@ if ($('#app')) {
       <p class="muted" style="margin-top:1rem">${t('delivery')}</p></div></section>`];
     },
     cart: () => { const c = cart(); return [ t('cart') + ' — NOVA STORE', `<section><h2>${t('cart')}</h2>` + (c.length ? c.map((l, i) => { const p = P.find(x => x.sku === l.sku); if (!p) return '';
-      return `<div class="line"><img src="${img(p)}" alt="${esc(p.name)}"><div class="grow"><b>${esc(p.name)}</b><br><span class="muted">${cname(l.color)} / ${esc(l.size)}</span><br>${money(p.price)}</div>
+      return `<div class="line"><img src="${img(p)}" data-sku="${p.sku}" data-fb="${ph(p)}" onerror="imgFail(this)" alt="${esc(p.name)}"><div class="grow"><b>${esc(p.name)}</b><br><span class="muted">${cname(l.color)} / ${esc(l.size)}</span><br>${money(p.price)}</div>
       <div class="qty"><button data-act="cq" data-i="${i}" data-v="-1" aria-label="-">−</button> ${l.qty} <button data-act="cq" data-i="${i}" data-v="1" aria-label="+">+</button></div>
       <button class="opt" data-act="rm" data-i="${i}">${t('remove')}</button></div>`; }).join('') +
       `<p class="stat" style="margin:1rem 0">${t('total')}: ${money(cartTotal())}</p><a class="btn" href="#/checkout">${t('checkout')}</a>` : `<p>${t('empty')}</p>`) + `</section>`]; },
@@ -175,7 +186,7 @@ if ($('#app')) {
     const d = $('meta[name=description]'); if (d && r === 'about') d.content = T.aboutEn[0] || '';
     $('#count').textContent = cart().reduce((s, l) => s + l.qty, 0);
     document.querySelectorAll('[data-i]').forEach(e => e.textContent = t(e.dataset.i));
-    window.scrollTo(0, 0);
+    if (lastKey !== location.hash) { window.scrollTo(0, 0); lastKey = location.hash; } // don't jump to top when picking a size
   }
 
   function setLang(l) {
@@ -187,6 +198,7 @@ if ($('#app')) {
   /* ---- Events (delegated, so re-rendering never breaks them) ---- */
   $('#app').addEventListener('click', e => {
     const b = e.target.closest('[data-act]'); if (!b) return; const a = b.dataset.act, v = b.dataset.v, c = cart();
+    if (a === 'thumb') { sel.i = +v; const p = P.find(x => x.sku === sel.sku); $('#mainimg').src = img(p, sel.i); b.parentNode.querySelectorAll('[data-act=thumb]').forEach(t => t.setAttribute('aria-pressed', t === b)); return; }
     if (a === 'color') { sel.color = v; render(); }
     if (a === 'size') { sel.size = v; render(); }
     if (a === 'sq') { sel.qty = Math.max(1, sel.qty + +v); render(); }

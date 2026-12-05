@@ -52,7 +52,7 @@ async function products() {
     ev.preventDefault(); const f = $('#f-file').files[0];
     const image = f ? await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(f); }) : $('#f-img').value.trim() || e.image || '';
     const list = id => $(id).value.split(',').map(s => s.trim()).filter(Boolean);
-    const p = {sku:$('#f-sku').value.trim(), name:$('#f-name').value.trim(), price:+$('#f-price').value, cat:$('#f-cat').value, colors:list('#f-colors'), sizes:list('#f-sizes'), image};
+    const p = {sku:$('#f-sku').value.trim(), name:$('#f-name').value.trim(), price:+$('#f-price').value, cat:$('#f-cat').value, colors:list('#f-colors'), sizes:list('#f-sizes'), image, n:e.n};
     const i = P.findIndex(x => x.sku === p.sku);
     if (i >= 0 && !editing) return alert('SKU already exists.');
     i >= 0 ? P[i] = p : P.push(p); await Store.saveProducts(P); editing = null; show();

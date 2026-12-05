@@ -51,3 +51,5 @@ footer{background:var(--navy);color:var(--off);text-align:center;padding:2rem 1r
 table{width:100%;border-collapse:collapse;font-size:.9rem;background:#fff}
 td,th{padding:.5rem;border-bottom:1px solid #e3e3de;text-align:start;vertical-align:top}
 .tw{overflow-x:auto}.stat{font-size:2rem;font-weight:800}
+
+.th{width:52px;height:65px;object-fit:cover;border-radius:6px;display:block}.opt:has(.th){padding:2px}
